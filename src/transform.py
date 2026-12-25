@@ -1,6 +1,7 @@
 import json
 import pandas as pd
 import boto3
+from io import BytesIO
 
 BUCKET_NAME = 'dummyjson-aws-pipeline'
 
@@ -28,13 +29,27 @@ def transform_products(df):
     df['meta_updated_at'] = pd.to_datetime(df['meta_updated_at'], utc=True)
     return df
 
-if __name__ == '__main__':
-    data = read_raw('2026-12-18')
-    df = pd.json_normalize(data['products'], sep='_') # Aplanamos el ds porque queremos transformar de JSON a Parquet
+def write_processed(df, ingestion_date):
+    buffer = BytesIO()
+    df.to_parquet(buffer, index=False)
+    data = buffer.getvalue()
+    key=f'processed/products/ingestion_date={ingestion_date}/products.parquet'
 
+    s3.put_object(
+        Bucket=BUCKET_NAME,
+        Key=key,
+        Body=data,
+        ContentType="application/octet-stream"
+    )
+
+    return key
+
+if __name__ == '__main__':
+    ingestion_date='2026-12-18'
+    data = read_raw(ingestion_date)
+    df = pd.json_normalize(data['products'], sep='_') # Aplanamos el ds porque una tabla necesita datos simples, usadas en SQL, Parket, Athena.
     df = transform_products(df)
-    print(df.shape)
-    print(df.dtypes)
-    print(df.head())
+    key = write_processed(df, ingestion_date)
+    print(f"{len(df)} productos procesados en s3://{BUCKET_NAME}/{key}")
 
     
